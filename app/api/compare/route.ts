@@ -12,17 +12,30 @@ export async function POST(request: NextRequest) {
     const requestedModels = Array.isArray(body.models)
       ? [...new Set(body.models.filter((value: unknown): value is string => typeof value === "string" && value.trim()).map((value: string) => value.trim()))].slice(0, 8)
       : [];
-    const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 12000) : "";
-    if (requestedModels.length < 2 || !prompt) {
-      return NextResponse.json({ error: "Select at least two different chatbots and enter a prompt." }, { status: 400 });
-    }
-
     const messages = Array.isArray(body.messages)
       ? body.messages.slice(-12).map((m: any) => ({
           role: ["user", "assistant"].includes(m.role) ? m.role : "user",
           content: String(m.content ?? "").slice(0, 8000),
         }))
-      : [{ role: "user", content: prompt }];
+      : [];
+
+    // Use the explicit prompt when present, but fall back to the latest user
+    // message. This keeps Competition working if a client omits/stales prompt.
+    const latestUserMessage = [...messages].reverse().find((message: { role: string; content: string }) => message.role === "user");
+    const prompt = (typeof body.prompt === "string" ? body.prompt.trim() : "") ||
+      (latestUserMessage?.content ?? "").trim();
+
+    if (requestedModels.length < 2) {
+      return NextResponse.json({ error: "Select at least two different chatbots." }, { status: 400 });
+    }
+    if (!prompt) {
+      return NextResponse.json({ error: "Enter a question before starting the competition." }, { status: 400 });
+    }
+
+    // Ensure the latest user prompt is included even if the client history is stale.
+    const requestMessages = messages.length
+      ? messages
+      : [{ role: "user" as const, content: prompt }];
 
     async function ask(model: string) {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -36,7 +49,7 @@ export async function POST(request: NextRequest) {
         signal: AbortSignal.timeout(48_000),
         body: JSON.stringify({
           model,
-          messages,
+          messages: requestMessages,
           temperature: 0.5,
           ...(body.webSearch === true ? { tools: [{ type: "openrouter:web_search", parameters: { max_results: 4, max_total_results: 4, max_uses: 1, search_context_size: "low" } }] } : {}),
         }),
