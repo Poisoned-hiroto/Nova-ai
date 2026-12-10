@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const requestedModels = Array.isArray(body.models)
-      ? [...new Set(body.models.filter((value: unknown): value is string => typeof value === "string" && value.trim()).map((value: string) => value.trim()))].slice(0, 8)
+      ? [...new Set(body.models.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0).map((value: string) => value.trim()))].slice(0, 8)
       : [];
     const messages = Array.isArray(body.messages)
       ? body.messages.slice(-12).map((m: any) => ({
