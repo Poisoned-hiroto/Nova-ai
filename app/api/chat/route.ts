@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireUser } from "@/lib/server-auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -7,9 +6,6 @@ export const maxDuration = 60;
 type ChatMessage = { role: "user" | "assistant" | "system"; content: string };
 
 export async function POST(request: NextRequest) {
-  const user = await requireUser(request);
-  if (!user) return NextResponse.json({ error: "Sign in to use NOVA AI." }, { status: 401 });
-
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) return NextResponse.json({ error: "OpenRouter is not configured." }, { status: 503 });
 
