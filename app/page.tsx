@@ -57,7 +57,6 @@ export default function Home() {
   }, [chats, historyReady]);
 
   useEffect(() => {
-    fetch("/api/models")  useEffect(() => {
     fetch("/api/models").then(r => r.json()).then(d => {
       setConfigured(d.configured);
       if (d.models?.length) {
