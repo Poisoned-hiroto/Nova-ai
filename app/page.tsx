@@ -53,7 +53,10 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (historyReady) localStorage.setItem("nova-ai-chats", JSON.stringify(chats));
+    if (historyReady) {
+      try { localStorage.setItem("nova-ai-chats", JSON.stringify(chats)); }
+      catch { setError("Browser storage is full. Delete some old conversations to continue."); }
+    }
   }, [chats, historyReady]);
 
   useEffect(() => {
