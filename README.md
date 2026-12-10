@@ -1,47 +1,38 @@
 # NOVA AI
 
-A standalone multi-model AI workspace built with Next.js. This is the Next.js edition of NOVA AI, with its own provider credentials and deployment.
+A standalone multi-model AI workspace built with Next.js.
 
-## Current features
-- Responsive dark interface.
+## Features
+- Responsive AI workspace with no account or login requirement.
 - OpenRouter free-model selector and single-model chat.
-- **Opt-in model comparison:** OFF by default; when enabled, exactly two selected models are queried in parallel.
-- **Opt-in web search:** OFF by default; uses OpenRouter's web search server tool when enabled.
-- Gemini Flash-Lite image analysis.
-- Supabase email/password accounts.
-- Cloud-synced chat history with per-user Row Level Security.
+- Opt-in comparison of two selected models.
+- Opt-in web search through OpenRouter.
+- Gemini image analysis.
+- Browser-local conversation history using localStorage.
 - Markdown, code formatting, and image uploads.
-- API keys remain server-side.
+- Provider API keys remain server-side.
 
-## Required services and environment variables
+## Environment variables
 
-Create a new Supabase project and add these variables in Vercel → Project → Settings → Environment Variables:
+Add these variables in Vercel → Project → Settings → Environment Variables:
 
 - `OPENROUTER_API_KEY` — from https://openrouter.ai/keys
 - `GEMINI_API_KEY` — from https://aistudio.google.com/apikey
-- `NEXT_PUBLIC_SUPABASE_URL` — Supabase Project URL
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable/anon key
 - `NEXT_PUBLIC_APP_URL` — deployed NOVA AI URL
 
-Use only the Supabase publishable/anon key in the browser. Never put a Supabase service-role key in a `NEXT_PUBLIC_*` variable or in client code.
-
-## Supabase database setup
-
-1. Open the Supabase project → SQL Editor.
-2. Open `supabase/schema.sql` from this repository.
-3. Run the full SQL script. It creates the chats table and enables Row Level Security so each account can only read/write its own conversations.
-4. In Supabase → Authentication → URL Configuration, add the Vercel production URL to the allowed redirect/site URLs.
-5. In Authentication → Providers, ensure Email is enabled. Configure email confirmation as desired.
+No Supabase project or Supabase environment variables are required.
 
 ## Deploy / update
 
-Vercel should automatically deploy each commit to `main`. After adding or changing environment variables, redeploy the latest deployment. Install dependencies with `npm install`; run locally with `npm run dev`.
+Vercel should automatically deploy each commit to `main`. Install dependencies with `npm install`; run locally with `npm run dev`.
 
-For local development, copy `.env.example` to `.env.local` and fill in the values. Do not commit `.env.local` or real keys.
+For local development, copy `.env.example` to `.env.local` and fill in the provider values. Do not commit `.env.local` or real keys.
 
 ## Usage and cost controls
 
-- Comparison is disabled by default. Turning it ON sends at most two model requests for a prompt; turning it OFF sends only one.
-- Web search is disabled by default. OpenRouter web search may incur separate search-provider charges in addition to model usage. It is mutually exclusive with comparison in the current UI to avoid doubling search calls.
-- Free model availability, rate limits, and provider quotas can change. Free models are not unlimited.
-- Cloud chat history is account-specific. Row Level Security is enabled in the supplied SQL schema.
+- Model comparison is disabled by default. When enabled, it sends at most two model requests per prompt.
+- Web search is disabled by default and may incur separate provider charges.
+- Comparison and web search are mutually exclusive in the current UI.
+- Free model availability, rate limits, and provider quotas can change.
+- Chat history is stored in the current browser only. It does not sync across devices and is cleared if the browser's site data is removed.
+- Because login has been removed, the API endpoints are publicly callable. Keep provider quotas and billing limits enabled, and add an abuse-control layer before broad public promotion.
