@@ -27,7 +27,7 @@ export default function Home() {
   const [activeId, setActiveId] = useState("");
   const [models, setModels] = useState<{id:string;name:string}[]>([]);
   const [model, setModel] = useState(DEFAULT_MODEL);
-  const [compareModel, setCompareModel] = useState("");
+  const [competitionModels, setCompetitionModels] = useState<string[]>([]);
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -66,9 +66,10 @@ export default function Home() {
         setModels(d.models);
         const primary = d.models.some((m: any) => m.id === model) ? model : d.models[0].id;
         setModel(primary);
-        setCompareModel((current: string) => current && current !== primary && d.models.some((m: any) => m.id === current)
-          ? current
-          : d.models.find((m: any) => m.id !== primary)?.id || "");
+        setCompetitionModels((current: string[]) => {
+          const valid = current.filter(id => d.models.some((m: any) => m.id === id));
+          return valid.length >= 2 ? valid : d.models.slice(0, Math.min(3, d.models.length)).map((m: any) => m.id);
+        });
       }
     }).catch(() => setConfigured(false));
   }, []);
@@ -108,11 +109,11 @@ export default function Home() {
         if (!response.ok) throw new Error(data.error || "Image analysis failed");
         await saveMessages([...next, { role: "assistant", content: data.analysis }]);
       } else if (compareEnabled) {
-        if (!compareModel || compareModel === model) throw new Error("Choose a second model different from the primary model.");
+        if (competitionModels.length < 2) throw new Error("Select at least two chatbots for Competition.");
         const response = await fetch("/api/compare", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            modelA: model, modelB: compareModel, prompt: text.trim(),
+            models: competitionModels, prompt: text.trim(),
             messages: next.map(m => ({ role: m.role, content: m.content })),
             webSearch,
           }),
@@ -163,22 +164,22 @@ export default function Home() {
       <header className="topbar"><div className="top-left"><button className="menu-btn" onClick={() => setMobile(true)}><Menu size={19}/></button><span>NOVA AI</span></div><div className="top-right"><span className={"provider " + (configured ? "connected" : "")}><b/> {configured ? "Provider connected" : "Setup required"}</span></div></header>
       <section className="conversation">
         {messages.length === 0 ? <div className="welcome"><div className="hero-icon"><BrainCircuit size={31}/><span/></div><h1>Think it through<br/><em>with NOVA</em></h1><p>A focused space to make decisions, understand ideas, and turn plans into action.</p><div className="prompt-grid">{prompts.map((p,i) => <button key={p} onClick={() => send(p)}><span>{["✳","⌘","↗","◈"][i]}</span>{p}<ArrowUp size={14}/></button>)}</div></div> : <div className="messages">{messages.map((m,i) => <article className={"message " + m.role} key={i}>
-          <div className="avatar">{m.role === "assistant" ? <BrainCircuit size={17}/> : "Y"}</div><div className="message-content"><div className="message-label">{m.role === "assistant" ? "NOVA AI" : "YOU"}{m.role === "assistant" && <small>{m.comparison ? "COMPARISON" : model.split("/").pop()}</small>}</div>
+          <div className="avatar">{m.role === "assistant" ? <BrainCircuit size={17}/> : "Y"}</div><div className="message-content"><div className="message-label">{m.role === "assistant" ? "NOVA AI" : "YOU"}{m.role === "assistant" && <small>{m.comparison ? "COMPETITION" : model.split("/").pop()}</small>}</div>
           {m.image && <img className="uploaded-image" src={m.image} alt="Uploaded image"/>}
           {m.comparison ? <div className="comparison-grid">{m.comparison.map((result,j) => <section className="comparison-card" key={result.requestedModel}><div className="comparison-heading"><b>{result.requestedModel.split("/").pop()}</b><span>{result.ok ? "Response" : "Unavailable"}</span></div>{result.ok ? <div className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{result.reply ?? ""}</ReactMarkdown></div> : <p className="comparison-error">{result.error}</p>}</section>)}</div> : <div className="markdown"><ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown></div>}
           {m.sources?.length ? <div className="source-list"><b>Sources</b>{m.sources.map(source => <a href={source.url} target="_blank" rel="noreferrer" key={source.url}>{source.title}</a>)}</div> : null}
         </div></article>)}</div>}
-        {busy && <article className="message assistant"><div className="avatar"><BrainCircuit size={17}/></div><div className="message-content"><div className="message-label">NOVA AI</div><div className="thinking"><span/><span/><span/>{analyzing ? "Analyzing image…" : compareEnabled ? "Comparing two models…" : webSearch ? "Searching the web and thinking…" : "Thinking…"}</div></div></article>}
+        {busy && <article className="message assistant"><div className="avatar"><BrainCircuit size={17}/></div><div className="message-content"><div className="message-label">NOVA AI</div><div className="thinking"><span/><span/><span/>{analyzing ? "Analyzing image…" : compareEnabled ? "Running the chatbot competition…" : webSearch ? "Searching the web and thinking…" : "Thinking…"}</div></div></article>}
         {error && <div className="error"><span>{error}</span><button onClick={() => setError("")}><X size={15}/></button></div>}
         <div ref={bottom}/>
       </section>
       <footer className="composer-area"><div className="composer">
-        <div className="composer-head"><div className="model-wrap"><button className="model-button" onClick={() => setMenu(!menu)}><span>✳</span>{models.find(m => m.id === model)?.name ?? model.split("/").pop()}<ChevronDown size={14}/></button>{menu && <div className="model-menu">{(models.length ? models : [{id:DEFAULT_MODEL,name:"Llama 3.3 70B (Free)"}]).map(m => <button key={m.id} onClick={() => {setModel(m.id);if(compareModel === m.id) setCompareModel(models.find(item => item.id !== m.id)?.id || "");setMenu(false);}}>{m.name}{model === m.id && <Check size={14}/>}</button>)}</div>}</div><small>AI can make mistakes. Verify important information.</small></div>
+        <div className="composer-head"><div className="model-wrap"><button className="model-button" onClick={() => setMenu(!menu)}><span>✳</span>{models.find(m => m.id === model)?.name ?? model.split("/").pop()}<ChevronDown size={14}/></button>{menu && <div className="model-menu">{(models.length ? models : [{id:DEFAULT_MODEL,name:"Llama 3.3 70B (Free)"}]).map(m => <button key={m.id} onClick={() => {setModel(m.id);setMenu(false);}}>{m.name}{model === m.id && <Check size={14}/>}</button>)}</div>}</div><small>AI can make mistakes. Verify important information.</small></div>
         <div className="feature-toggles">
-          <button className={"feature-toggle " + (compareEnabled ? "enabled" : "")} onClick={() => {setCompareEnabled(v => !v);setWebSearch(false);}} aria-pressed={compareEnabled}><GitCompareArrows size={14}/> Compare <span>{compareEnabled ? "ON" : "OFF"}</span></button>
+          <button className={"feature-toggle " + (compareEnabled ? "enabled" : "")} onClick={() => {setCompareEnabled(v => !v);setWebSearch(false);}} aria-pressed={compareEnabled}><GitCompareArrows size={14}/> Competition <span>{compareEnabled ? "ON" : "OFF"}</span></button>
           <button className={"feature-toggle " + (webSearch ? "enabled" : "")} onClick={() => {setWebSearch(v => !v);setCompareEnabled(false);}} aria-pressed={webSearch}><Globe2 size={14}/> Web search <span>{webSearch ? "ON" : "OFF"}</span></button>
         </div>
-        {compareEnabled && <div className="compare-select"><span>Compare against</span><select value={compareModel} onChange={e => setCompareModel(e.target.value)}><option value="">Choose second model</option>{models.filter(m => m.id !== model).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select><small>Only 2 models run, and only when comparison is ON.</small></div>}
+        {compareEnabled && <div className="competition-select"><div className="competition-select-head"><b>Select chatbots</b><small>{competitionModels.length} selected · choose 2 or more</small></div><div className="competition-options">{models.map(m => <label className="competition-option" key={m.id}><input type="checkbox" checked={competitionModels.includes(m.id)} onChange={e => setCompetitionModels(current => e.target.checked ? [...current, m.id] : current.filter(id => id !== m.id))}/><span>{m.name}</span></label>)}</div><small className="competition-hint">Every selected chatbot receives the same question at the same time. Scroll sideways to compare their answers.</small></div>}
         {webSearch && <div className="search-note"><Search size={13}/> Web search can add provider search charges. It stays OFF unless you enable it.</div>}
         {file && <div className="file-chip"><FileImage size={15}/>{file.name}<button onClick={() => setFile(null)}><X size={14}/></button></div>}
         <textarea value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => {if (e.key === "Enter" && !e.shiftKey) {e.preventDefault();send();}}} placeholder="Message NOVA AI…" rows={2}/>
