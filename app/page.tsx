@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, BrainCircuit, Check, ChevronDown, FileImage, Menu, Plus, Search, Sparkles, Trash2, X, Paperclip, LogOut, GitCompareArrows, Globe2, UserRound } from "lucide-react";
+import { ArrowUp, BrainCircuit, Check, ChevronDown, FileImage, Menu, Plus, Search, Sparkles, Trash2, X, Paperclip, GitCompareArrows, Globe2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { getSupabase } from "@/lib/supabase";
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
 
 type Comparison = { requestedModel: string; model?: string; reply?: string; ok: boolean; error?: string };
 type Source = { title: string; url: string };
@@ -24,15 +22,7 @@ async function readApiResponse(response: Response): Promise<any> {
 }
 
 export default function Home() {
-  const [supabase, setSupabase] = useState<SupabaseClient | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState("");
-  const [authNotice, setAuthNotice] = useState("");
+  const [historyReady, setHistoryReady] = useState(false);
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeId, setActiveId] = useState("");
   const [models, setModels] = useState<{id:string;name:string}[]>([]);
@@ -54,41 +44,20 @@ export default function Home() {
   const messages = active?.messages ?? [];
 
   useEffect(() => {
-    const client = getSupabase();
-    setSupabase(client);
-    if (!client) { setAuthReady(true); return; }
-    client.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    }).catch(() => setAuthReady(true));
-    const { data: listener } = client.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-    });
-    return () => listener.subscription.unsubscribe();
+    try {
+      const loaded: Chat[] = JSON.parse(localStorage.getItem("nova-ai-chats") || "[]");
+      if (Array.isArray(loaded) && loaded.length) { setChats(loaded); setActiveId(loaded[0].id); }
+      else { const first = { id: crypto.randomUUID(), title: "New conversation", messages: [], updatedAt: Date.now() }; setChats([first]); setActiveId(first.id); }
+    } catch { const first = { id: crypto.randomUUID(), title: "New conversation", messages: [], updatedAt: Date.now() }; setChats([first]); setActiveId(first.id); }
+    setHistoryReady(true);
   }, []);
 
   useEffect(() => {
-    if (!session || !supabase) { setChats([]); setActiveId(""); return; }
-    let cancelled = false;
-    async function load() {
-      const { data, error: loadError } = await supabase!.from("chats").select("id,title,messages,updated_at").order("updated_at", { ascending: false }).limit(100);
-      if (cancelled) return;
-      if (loadError) { setError("Cloud history could not load: " + loadError.message); return; }
-      const loaded: Chat[] = (data ?? []).map((row: any) => ({
-        id: row.id, title: row.title, messages: Array.isArray(row.messages) ? row.messages : [],
-        updatedAt: new Date(row.updated_at).getTime(),
-      }));
-      if (!cancelled) {
-        if (loaded.length) { setChats(loaded); setActiveId(loaded[0].id); }
-        else { const first = { id: crypto.randomUUID(), title: "New conversation", messages: [], updatedAt: Date.now() }; setChats([first]); setActiveId(first.id); }
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [session?.user.id, supabase]);
+    if (historyReady) localStorage.setItem("nova-ai-chats", JSON.stringify(chats));
+  }, [chats, historyReady]);
 
   useEffect(() => {
-    if (!session) return;
+    fetch("/api/models")  useEffect(() => {
     fetch("/api/models").then(r => r.json()).then(d => {
       setConfigured(d.configured);
       if (d.models?.length) {
@@ -100,33 +69,9 @@ export default function Home() {
           : d.models.find((m: any) => m.id !== primary)?.id || "");
       }
     }).catch(() => setConfigured(false));
-  }, [session?.user.id]);
+  }, []);
 
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages.length, busy]);
-
-  async function authSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!supabase) return;
-    setAuthBusy(true); setAuthError(""); setAuthNotice("");
-    try {
-      if (authMode === "signup") {
-        const { data, error: signError } = await supabase.auth.signUp({ email: email.trim(), password });
-        if (signError) throw signError;
-        if (!data.session) setAuthNotice("Account created. Check your email to confirm it, then sign in.");
-        else setAuthNotice("Account created. You're signed in.");
-      } else {
-        const { error: signError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-        if (signError) throw signError;
-      }
-    } catch (e) { setAuthError(e instanceof Error ? e.message : "Authentication failed."); }
-    finally { setAuthBusy(false); }
-  }
-
-  async function authHeaders() {
-    const { data } = await supabase!.auth.getSession();
-    if (!data.session?.access_token) throw new Error("Your session expired. Please sign in again.");
-    return { "Content-Type": "application/json", Authorization: "Bearer " + data.session.access_token };
-  }
 
   function newChat() {
     const chat = { id: crypto.randomUUID(), title: "New conversation", messages: [], updatedAt: Date.now() };
@@ -134,21 +79,14 @@ export default function Home() {
   }
 
   async function saveMessages(next: Message[]) {
-    if (!session || !supabase) return;
     const current = chats.find(c => c.id === activeId);
     const title = current?.messages.length ? current.title : (next[0]?.content.slice(0, 38) || "New conversation");
     const updatedAt = Date.now();
-    const chat: Chat = { id: activeId, title, messages: next, updatedAt };
-    setChats(prev => prev.map(c => c.id === activeId ? chat : c));
-    const { error: saveError } = await supabase.from("chats").upsert({
-      id: chat.id, user_id: session.user.id, title: chat.title, messages: chat.messages,
-      updated_at: new Date(updatedAt).toISOString(),
-    });
-    if (saveError) setError("Cloud save failed: " + saveError.message);
+    setChats(prev => prev.map(c => c.id === activeId ? { ...c, title, messages: next, updatedAt } : c));
   }
 
   async function send(text = input) {
-    if ((!text.trim() && !file) || busy || !session || !supabase) return;
+    if ((!text.trim() && !file) || busy) return;
     setError(""); setBusy(true);
     try {
       let image: string | undefined;
@@ -163,14 +101,14 @@ export default function Home() {
       setInput(""); setFile(null);
       if (image) {
         setAnalyzing(true);
-        const response = await fetch("/api/analyze", { method: "POST", headers: await authHeaders(), body: JSON.stringify({ dataUrl: image, prompt: text.trim() || "Describe and analyze this image in detail." }) });
+        const response = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl: image, prompt: text.trim() || "Describe and analyze this image in detail." }) });
         const data = await readApiResponse(response);
         if (!response.ok) throw new Error(data.error || "Image analysis failed");
         await saveMessages([...next, { role: "assistant", content: data.analysis }]);
       } else if (compareEnabled) {
         if (!compareModel || compareModel === model) throw new Error("Choose a second model different from the primary model.");
         const response = await fetch("/api/compare", {
-          method: "POST", headers: await authHeaders(),
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             modelA: model, modelB: compareModel, prompt: text.trim(),
             messages: next.map(m => ({ role: m.role, content: m.content })),
@@ -183,7 +121,7 @@ export default function Home() {
         await saveMessages([...next, { role: "assistant", content: "Two-model comparison", comparison: results }]);
       } else {
         const response = await fetch("/api/chat", {
-          method: "POST", headers: await authHeaders(),
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ model, messages: next.map(m => ({ role: m.role, content: m.content })), webSearch }),
         });
         const data = await readApiResponse(response);
@@ -203,29 +141,7 @@ export default function Home() {
       setChats(remaining);
       if (activeId === id) setActiveId(remaining[0].id);
     }
-    if (supabase) await supabase.from("chats").delete().eq("id", id);
   }
-
-  if (!authReady) return <main className="auth-screen"><div className="auth-card"><BrainCircuit size={32}/><h1>NOVA AI</h1><p>Loading your secure workspace…</p></div></main>;
-
-  if (!supabase || !session) return <main className="auth-screen">
-    <form className="auth-card" onSubmit={authSubmit}>
-      <div className="auth-logo"><BrainCircuit size={26}/></div>
-      
-      <h1>{!supabase ? "Connect your workspace" : authMode === "signin" ? "Welcome back." : "Create your account."}</h1>
-      <p>{!supabase ? "Add your Supabase project URL and publishable/anon key to Vercel to enable secure account login." : "Sign in to access your conversations across devices."}</p>
-      {!supabase ? <div className="auth-setup">Required Vercel variables: <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code></div> : <>
-        <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email"/></label>
-        <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" minLength={8} required autoComplete={authMode === "signin" ? "current-password" : "new-password"}/></label>
-        {authError && <div className="auth-error">{authError}</div>}
-        {authNotice && <div className="auth-notice">{authNotice}</div>}
-        <button className="auth-submit" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "signin" ? "Sign in" : "Create account"}</button>
-        <button type="button" className="auth-switch" onClick={() => {setAuthMode(authMode === "signin" ? "signup" : "signin");setAuthError("");setAuthNotice("");}}>
-          {authMode === "signin" ? "New to NOVA AI? Create an account" : "Already have an account? Sign in"}
-        </button>
-      </>}
-    </form>
-  </main>;
 
   return <main className="shell">
     <aside className={"sidebar " + (mobile ? "open" : "")}>
@@ -236,8 +152,8 @@ export default function Home() {
         <button className="history-title" onClick={() => {setActiveId(c.id);setMobile(false);}}><span className="history-dot"/>{c.title}</button>
         <button className="delete" aria-label="Delete chat" onClick={() => deleteChat(c.id)}><Trash2 size={14}/></button>
       </div>)}</div>
-      <div className="side-bottom"><div className="workspace-card"><Sparkles size={17}/><div><b>NOVA AI</b><small>Cloud-synced account</small></div></div>
-        <div className="account-row"><UserRound size={14}/><span>{session.user.email}</span><button onClick={() => supabase.auth.signOut()} title="Sign out"><LogOut size={14}/></button></div>
+      <div className="side-bottom"><div className="workspace-card"><Sparkles size={17}/><div><b>NOVA AI</b><small>Saved on this device</small></div></div>
+        
       </div>
     </aside>
     {mobile && <button className="scrim" onClick={() => setMobile(false)} aria-label="Close sidebar"/>}
