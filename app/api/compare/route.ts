@@ -9,11 +9,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const modelA = typeof body.modelA === "string" ? body.modelA : "";
-    const modelB = typeof body.modelB === "string" ? body.modelB : "";
+    const requestedModels = Array.isArray(body.models)
+      ? [...new Set(body.models.filter((value: unknown): value is string => typeof value === "string" && value.trim()).map((value: string) => value.trim()))].slice(0, 8)
+      : [];
     const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 12000) : "";
-    if (!modelA || !modelB || modelA === modelB || !prompt) {
-      return NextResponse.json({ error: "Choose two different models and enter a prompt." }, { status: 400 });
+    if (requestedModels.length < 2 || !prompt) {
+      return NextResponse.json({ error: "Select at least two different chatbots and enter a prompt." }, { status: 400 });
     }
 
     const messages = Array.isArray(body.messages)
@@ -47,9 +48,9 @@ export async function POST(request: NextRequest) {
       return { model: data.model ?? model, reply };
     }
 
-    const results = await Promise.allSettled([ask(modelA), ask(modelB)]);
+    const results = await Promise.allSettled(requestedModels.map(model => ask(model)));
     const output = results.map((result, index) => ({
-      requestedModel: index === 0 ? modelA : modelB,
+      requestedModel: requestedModels[index],
       ...(result.status === "fulfilled" ? { ...result.value, ok: true } : { ok: false, error: result.reason instanceof Error ? result.reason.message : "Model request failed." }),
     }));
     return NextResponse.json({ results: output });
